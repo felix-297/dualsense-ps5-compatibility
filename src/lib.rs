@@ -16,6 +16,7 @@ pub mod layer;
 pub mod layers;
 pub mod lights;
 pub mod limiter;
+pub mod link;
 pub mod log;
 pub mod opus;
 pub mod pad;
@@ -171,6 +172,7 @@ fn place(base: usize, config: config::Config) {
     }
     haptics::LOG_BURSTS.store(config.log_haptics, Ordering::Relaxed);
     haptics::RUMBLE_SYNTH.store(config.rumble_synth, Ordering::Relaxed);
+    haptics::BT_MIN_RATE.store(config.bluetooth_min_rate, Ordering::Relaxed);
     if config.haptics || config.speaker {
         let mixer = haptics::install(base, config.haptics, gain_db, config.ps5_feel);
         let hooked = mixer.is_ok();

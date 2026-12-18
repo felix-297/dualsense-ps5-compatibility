@@ -56,6 +56,10 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
   instead: eased in and out, and over USB stepping back while the game's own haptics are loud. Trigger effects and the light bar go through unchanged. The mod sees
   the reports through the `WriteFile` the layer's executable imports; a layer that writes to the pad some other
   way can still put it in rumble mode.
+- Over a Bluetooth link that brings too few of the pad's input reports (`bluetooth_min_rate`, 100 a second), or
+  whose input stops under the haptics stream three times, the pad keeps its own rumble: such a link cannot carry
+  the stream as well, and the controls would drop out. The log says so. The first two seconds of a connection go
+  to the count.
 - Every hook checks the game code it replaces first. On another build, or where another mod already changed that
   code, that part is skipped and the log says so.
 
@@ -86,8 +90,8 @@ GPL-3.0-or-later (LICENSE).
   [DualSense PS5 Parity 1.3](https://github.com/Chris346logo/dualsense-ps5-parity) (GPL-3.0-or-later).
 - Light bar indicator: ported from [DualSense Lightbar Indicator](https://git.gtahub.st/rdtg/dualsense-lightbar-indicator)
   0.1.0 by RDTG (GPL-3.0). The game's own light effects: lobomfz, VIctory-xmem#273.
-- The rumble voices of `rumble_synth`: VODKA pull request 518 (swad231), from larpcity/larp pull requests 1909
-  and 3351 (GPL-3.0).
+- The rumble voices of `rumble_synth` and the Bluetooth link check: VODKA pull request 518 (swad231), from
+  larpcity/larp pull requests 1909 and 3351 (GPL-3.0).
 - Police radio on the speaker and the PS5's haptics layers: larpcity/larp pull request 3116 (a-elkaim, GPL-3.0); the
   layers by way of VODKA pull request 518 (swad231).
 - Bluetooth speaker report: [DS5Dongle](https://github.com/awalol/DS5Dongle) (MIT).

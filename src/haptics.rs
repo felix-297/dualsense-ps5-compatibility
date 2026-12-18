@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::band::Band;
 use crate::reports::{HAPTICS_SAMPLES, haptics_report, speaker_report};
 use crate::synth::{Fused, Tones, soft_clip};
-use crate::{hook, pad, speaker};
+use crate::{hook, link, pad, speaker};
 
 /// The mixer's per-group output step and its first 17 bytes (`push rsi; push rdi; push rbx; sub rsp, 0xa0;
 /// mov rsi, [rcx+0x7b0]`, all position independent).
@@ -51,6 +51,9 @@ static FEEL_HAPTICS: AtomicBool = AtomicBool::new(false);
 static BAND: AtomicBool = AtomicBool::new(false);
 /// The layer's motors as VODKA plays them ([`crate::synth`], `rumble_synth`) in place of the [`Hum`].
 pub static RUMBLE_SYNTH: AtomicBool = AtomicBool::new(false);
+/// The fewest input reports a second a Bluetooth link must bring before haptics stream over it (`bluetooth_min_rate`;
+/// 0: not looked at).
+pub static BT_MIN_RATE: AtomicU32 = AtomicU32::new(link::Check::MIN_RATE);
 /// Linear gain, as f32 bits.
 static GAIN: AtomicU32 = AtomicU32::new(0);
 /// A haptics stream to a pad (USB or Bluetooth) is open, and it sounded in the last quarter second.
@@ -429,8 +432,106 @@ mod player {
         }
     }
 
-    /// Streams the ring to a Bluetooth DualSense, one report every 10.7 ms while there is sound.
+    /// What a look at a Bluetooth pad's link came to.
+    enum Link {
+        Fast(f64),
+        Slow(f64),
+        /// Our reader sees none of the pad's input reports.
+        Unseen,
+        /// The pad went away meanwhile.
+        Gone,
+    }
+
+    /// Counts the pad's input reports until [`link::Check`] has its verdict (two seconds on a link that brings any).
+    fn check_link(reader: &mut pad::Reader, pad: &pad::Pad, min_rate: u32) -> Link {
+        let min = f64::from(min_rate);
+        let mut check = link::Check::new();
+        let started = Instant::now();
+        loop {
+            let verdict = match reader.next(50) {
+                pad::Input::Report => check.report(Instant::now(), min),
+                pad::Input::Quiet => check.overdue(Instant::now(), min),
+                pad::Input::Gone => return if pad.connected() { Link::Unseen } else { Link::Gone },
+            };
+            match verdict {
+                link::Verdict::Fast(rate) => return Link::Fast(rate),
+                link::Verdict::Slow(rate) => return Link::Slow(rate),
+                link::Verdict::Pending => {}
+            }
+            if !check.seen() && started.elapsed() > link::Check::SPAN + Duration::from_secs(1) {
+                return Link::Unseen;
+            }
+            if !pad.connected() {
+                return Link::Gone;
+            }
+        }
+    }
+
+    /// Leaves a Bluetooth pad to its own rumble until it goes away, or a USB endpoint to play on comes.
+    fn park(pad: &pad::Pad) {
+        let mut seen = 0;
+        while pad.connected() {
+            // SAFETY: COM calls on the player's thread, as in `run`.
+            if matches!(unsafe { find() }, Ok(Some(_))) {
+                return;
+            }
+            seen = pad::wait_change(seen, true);
+        }
+    }
+
+    /// Plays on a Bluetooth DualSense, if its link can carry the stream (`bluetooth_min_rate`, [`crate::link`]). A
+    /// stream the pad's input stopped under is tried again after another count, twice: a link drops out for other
+    /// reasons too.
     fn play_bluetooth(pad: &pad::Pad) {
+        let min_rate = BT_MIN_RATE.load(Ordering::Relaxed);
+        for stalls in 1.. {
+            let mut reader = if min_rate > 0 { pad::Reader::new(pad) } else { None };
+            match reader.as_mut().map(|reader| check_link(reader, pad, min_rate)) {
+                Some(Link::Fast(rate)) => {
+                    crate::log!("haptics: the Bluetooth link brings {rate:.0} input reports a second")
+                }
+                Some(Link::Slow(rate)) => {
+                    crate::log!(
+                        "haptics: the Bluetooth link is too slow for the haptics stream ({rate:.0} input reports a second, \
+                         bluetooth_min_rate={min_rate}); the pad keeps its own rumble. A faster Bluetooth adapter, or \
+                         USB, plays the haptics"
+                    );
+                    drop(reader);
+                    return park(pad);
+                }
+                Some(Link::Gone) => return,
+                Some(Link::Unseen) | None => {
+                    if min_rate > 0 {
+                        crate::log!(
+                            "haptics: the pad's input reports are not seen through our handle; its Bluetooth link is \
+                             not checked"
+                        );
+                    }
+                    reader = None;
+                }
+            }
+            if !stream_bluetooth(pad, reader.as_mut()) {
+                return;
+            }
+            drop(reader);
+            if stalls >= 3 {
+                crate::log!(
+                    "haptics: the pad's input stopped under the Bluetooth haptics stream for the third time; this \
+                     connection goes back to the pad's own rumble"
+                );
+                return park(pad);
+            }
+            crate::log!(
+                "haptics: the pad's input stopped for {} ms under the Bluetooth haptics stream; the stream pauses and \
+                 the link is counted again",
+                link::Watch::STALL.as_millis()
+            );
+        }
+    }
+
+    /// Streams the ring to a Bluetooth DualSense, one report every 10.7 ms. With `input` (our reader of the pad's
+    /// input reports) the stream stops once the input does ([`link::Watch`]); whether it stopped for that.
+    fn stream_bluetooth(pad: &pad::Pad, mut input: Option<&mut pad::Reader>) -> bool {
         let mut band = Band::new();
         // 200 bytes every 10 ms of the pad's clock, CELT only, cheapest.
         let mut encoder = crate::opus::Encoder::new(48_000, 2, 160_000, 0);
@@ -456,6 +557,8 @@ mod player {
         let mut flowing = false;
         let mut felt_quiet = u32::MAX;
         let mut frames = [[0f32; 2]; BT_BLOCK];
+        let mut watch = link::Watch::new(Instant::now());
+        let mut stalled = false;
         while failed < 20 {
             let now = Instant::now();
             if next > now {
@@ -467,6 +570,27 @@ mod player {
             ticks = ticks.wrapping_add(1);
             if ticks % 100 == 0 && !pad.connected() {
                 break;
+            }
+            // The input reports that came since the last look: none for too long, and the link cannot carry both.
+            if let Some(reader) = input.as_mut() {
+                let now = Instant::now();
+                let mut readable = true;
+                for _ in 0..64 {
+                    match reader.next(0) {
+                        pad::Input::Report => watch.seen(now),
+                        pad::Input::Quiet => break,
+                        pad::Input::Gone => {
+                            readable = false;
+                            break;
+                        }
+                    }
+                }
+                if !readable {
+                    input = None;
+                } else if watch.stalled(now) {
+                    stalled = true;
+                    break;
+                }
             }
             let got = {
                 let mut guard = lock();
@@ -514,6 +638,7 @@ mod player {
         if failed >= 20 {
             crate::log!("haptics: the Bluetooth pad stopped taking haptics reports");
         }
+        stalled
     }
 
     pub fn is_dualsense(name: &str) -> bool {

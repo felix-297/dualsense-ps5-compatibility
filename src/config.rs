@@ -12,6 +12,8 @@ pub struct Config {
     pub haptics_layers: bool,
     /// The layer's motors in the haptics as VODKA pull request 518 plays them, in place of the steady hum.
     pub rumble_synth: bool,
+    /// The fewest input reports a second a Bluetooth link must bring before haptics stream over it (0: any link).
+    pub bluetooth_min_rate: u32,
     /// The PS5's Adaptive Speed Limiter.
     pub speed_limiter: bool,
     /// Phone, calls and police radio on the pad's speaker.
@@ -32,6 +34,7 @@ impl Default for Config {
             ps5_feel: true,
             haptics_layers: true,
             rumble_synth: false,
+            bluetooth_min_rate: crate::link::Check::MIN_RATE,
             speed_limiter: false,
             speaker: true,
             speaker_volume: 100,
@@ -91,6 +94,11 @@ impl Config {
                         _ => Leds::Ammo,
                     }
                 }
+                "bluetooth_min_rate" => {
+                    if let Ok(v) = value.parse::<u32>() {
+                        c.bluetooth_min_rate = v.min(1000);
+                    }
+                }
                 "speaker_volume" => {
                     if let Ok(v) = value.parse::<u32>() {
                         c.speaker_volume = v.min(100) as u8;
@@ -117,5 +125,9 @@ mod tests {
         let l = Config::parse("lightbar_base=stamina\nplayer_lights=wanted\nlightbar_fuel=0\n").lights;
         assert_eq!((l.base, l.leds, l.fuel), (crate::indicator::Base::Stamina, crate::indicator::Leds::Wanted, false));
         assert_eq!(Config::parse("haptics_gain_db=\n").haptics_gain_db, None);
+        assert_eq!(c.bluetooth_min_rate, 100);
+        assert_eq!(Config::parse("bluetooth_min_rate=0\n").bluetooth_min_rate, 0);
+        assert_eq!(Config::parse("bluetooth_min_rate=5000\n").bluetooth_min_rate, 1000);
+        assert_eq!(Config::parse("bluetooth_min_rate=fast\n").bluetooth_min_rate, 100);
     }
 }

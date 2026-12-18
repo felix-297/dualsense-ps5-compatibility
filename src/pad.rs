@@ -16,10 +16,11 @@ use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     HidD_GetPreparsedData, HidP_GetCaps,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+    INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
+    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadFile, WriteFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED};
 use windows_sys::Win32::System::Threading::CreateEventW;
@@ -34,6 +35,8 @@ pub struct Pad {
     pub bluetooth: bool,
     /// How long a write to it is.
     pub length: usize,
+    /// How long one of its input reports is (0: not told).
+    input: usize,
     writing: Mutex<()>,
 }
 
@@ -83,6 +86,103 @@ impl Drop for Pad {
         unsafe {
             CloseHandle(self.event);
             CloseHandle(self.handle);
+        }
+    }
+}
+
+/// What a look for a pad's next input report found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Input {
+    /// One came.
+    Report,
+    /// None yet.
+    Quiet,
+    /// The read failed: the pad is gone, or its reports cannot be read here.
+    Gone,
+}
+
+/// Reads a pad's input reports through our own handle, to see how its Bluetooth link is doing ([`crate::link`]).
+/// Windows gives every open handle of a HID device its own copy of the reports, so the layer misses none.
+pub struct Reader<'a> {
+    pad: &'a Pad,
+    event: HANDLE,
+    overlapped: Box<OVERLAPPED>,
+    buffer: Vec<u8>,
+    /// A read is under way.
+    pending: bool,
+}
+
+impl<'a> Reader<'a> {
+    /// `None` if the pad told no input report length or Windows gives no event.
+    pub fn new(pad: &'a Pad) -> Option<Reader<'a>> {
+        if pad.input == 0 {
+            return None;
+        }
+        // SAFETY: an unnamed manual-reset event of ours.
+        let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+        if event.is_null() {
+            return None;
+        }
+        // SAFETY: plain data; set before each read.
+        let overlapped = Box::new(unsafe { std::mem::zeroed() });
+        let mut reader = Reader { pad, event, overlapped, buffer: vec![0; pad.input], pending: false };
+        // The reports that waited on our handle until now are not the link's rate: at most as many as Windows keeps.
+        for _ in 0..512 {
+            if reader.next(0) != Input::Report {
+                break;
+            }
+        }
+        Some(reader)
+    }
+
+    /// Waits up to `wait_ms` for the next input report (0: only looks).
+    pub fn next(&mut self, wait_ms: u32) -> Input {
+        // SAFETY: the buffer and `overlapped` are ours and outlive the read: it is ended before they go (`drop`).
+        unsafe {
+            if !self.pending {
+                *self.overlapped = std::mem::zeroed();
+                self.overlapped.hEvent = self.event;
+                let done = ReadFile(
+                    self.pad.handle,
+                    self.buffer.as_mut_ptr(),
+                    self.buffer.len() as u32,
+                    std::ptr::null_mut(),
+                    &mut *self.overlapped,
+                );
+                if done != 0 {
+                    return Input::Report;
+                }
+                if GetLastError() != ERROR_IO_PENDING {
+                    return Input::Gone;
+                }
+                self.pending = true;
+            }
+            let mut got = 0;
+            if GetOverlappedResultEx(self.pad.handle, &*self.overlapped, &mut got, wait_ms, 0) != 0 {
+                self.pending = false;
+                return if got == 0 { Input::Gone } else { Input::Report };
+            }
+            match GetLastError() {
+                WAIT_TIMEOUT | ERROR_IO_INCOMPLETE => Input::Quiet,
+                _ => {
+                    self.pending = false;
+                    Input::Gone
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Reader<'_> {
+    fn drop(&mut self) {
+        // SAFETY: ours; a read still under way is cancelled and waited for before its buffer goes.
+        unsafe {
+            if self.pending {
+                let mut got = 0;
+                CancelIoEx(self.pad.handle, &*self.overlapped);
+                GetOverlappedResult(self.pad.handle, &*self.overlapped, &mut got, 1);
+            }
+            CloseHandle(self.event);
         }
     }
 }
@@ -285,7 +385,7 @@ fn open(path: Vec<u16>) -> Option<Pad> {
             return None;
         }
         let mut attributes = HIDD_ATTRIBUTES { Size: size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
-        let mut length = 0;
+        let (mut length, mut input) = (0, 0);
         let mut data = 0;
         if HidD_GetAttributes(handle, &mut attributes)
             && attributes.VendorID == 0x054C
@@ -295,6 +395,7 @@ fn open(path: Vec<u16>) -> Option<Pad> {
             let mut caps = HIDP_CAPS::default();
             if HidP_GetCaps(data, &mut caps) == HIDP_STATUS_SUCCESS {
                 length = usize::from(caps.OutputReportByteLength);
+                input = usize::from(caps.InputReportByteLength);
             }
             HidD_FreePreparsedData(data);
         }
@@ -307,7 +408,7 @@ fn open(path: Vec<u16>) -> Option<Pad> {
             return None;
         }
         let bluetooth = String::from_utf16_lossy(&path).to_ascii_lowercase().contains("{00001124-");
-        Some(Pad { path, handle, event, bluetooth, length, writing: Mutex::new(()) })
+        Some(Pad { path, handle, event, bluetooth, length, input, writing: Mutex::new(()) })
     }
 }
 
