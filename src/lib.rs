@@ -22,6 +22,7 @@ pub mod pad;
 pub mod reports;
 pub mod rumble;
 pub mod speaker;
+pub mod synth;
 pub mod title;
 
 use std::path::PathBuf;
@@ -169,10 +170,14 @@ fn place(base: usize, config: config::Config) {
         report("adaptive speed limiter", unsafe { limiter::install(base) });
     }
     haptics::LOG_BURSTS.store(config.log_haptics, Ordering::Relaxed);
+    haptics::RUMBLE_SYNTH.store(config.rumble_synth, Ordering::Relaxed);
     if config.haptics || config.speaker {
         let mixer = haptics::install(base, config.haptics, gain_db, config.ps5_feel);
         let hooked = mixer.is_ok();
         report(if config.haptics { "haptics" } else { "mixer tap for the speaker" }, mixer);
+        if hooked && config.rumble_synth {
+            log!("layer's motors in the haptics: as VODKA plays them (rumble_synth)");
+        }
         speaker::set_volume(config.speaker_volume);
         if config.speaker && hooked {
             report("controller speaker", unsafe { speaker::install(base) });

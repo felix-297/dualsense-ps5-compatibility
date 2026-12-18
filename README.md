@@ -52,7 +52,8 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
 - A DualSense either rumbles or plays haptics, not both: rumble mode mutes the haptics and the speaker. While
   haptics stream, the mod takes the motors out of the layer's own reports as they go to the pad and plays them in
   the haptics instead, as a low hum on the left actuator (heavy motor) and a higher one on the right (light motor),
-  as the PS5 mixes rumble into its haptics. Trigger effects and the light bar go through unchanged. The mod sees
+  as the PS5 mixes rumble into its haptics. With `rumble_synth=1` they sound as VODKA pull request 518 plays them
+  instead: eased in and out, and over USB stepping back while the game's own haptics are loud. Trigger effects and the light bar go through unchanged. The mod sees
   the reports through the `WriteFile` the layer's executable imports; a layer that writes to the pad some other
   way can still put it in rumble mode.
 - Every hook checks the game code it replaces first. On another build, or where another mod already changed that
@@ -85,6 +86,8 @@ GPL-3.0-or-later (LICENSE).
   [DualSense PS5 Parity 1.3](https://github.com/Chris346logo/dualsense-ps5-parity) (GPL-3.0-or-later).
 - Light bar indicator: ported from [DualSense Lightbar Indicator](https://git.gtahub.st/rdtg/dualsense-lightbar-indicator)
   0.1.0 by RDTG (GPL-3.0). The game's own light effects: lobomfz, VIctory-xmem#273.
+- The rumble voices of `rumble_synth`: VODKA pull request 518 (swad231), from larpcity/larp pull requests 1909
+  and 3351 (GPL-3.0).
 - Police radio on the speaker and the PS5's haptics layers: larpcity/larp pull request 3116 (a-elkaim, GPL-3.0); the
   layers by way of VODKA pull request 518 (swad231).
 - Bluetooth speaker report: [DS5Dongle](https://github.com/awalol/DS5Dongle) (MIT).

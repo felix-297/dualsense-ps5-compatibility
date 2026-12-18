@@ -10,6 +10,8 @@ pub struct Config {
     pub ps5_feel: bool,
     /// With `ps5_feel` and `haptics`: the PS5's haptics layers (collisions, wheels and surfaces, boats).
     pub haptics_layers: bool,
+    /// The layer's motors in the haptics as VODKA pull request 518 plays them, in place of the steady hum.
+    pub rumble_synth: bool,
     /// The PS5's Adaptive Speed Limiter.
     pub speed_limiter: bool,
     /// Phone, calls and police radio on the pad's speaker.
@@ -29,6 +31,7 @@ impl Default for Config {
             haptics_gain_db: None,
             ps5_feel: true,
             haptics_layers: true,
+            rumble_synth: false,
             speed_limiter: false,
             speaker: true,
             speaker_volume: 100,
@@ -56,6 +59,7 @@ impl Config {
                 }
                 "ps5_feel" => c.ps5_feel = on,
                 "haptics_layers" => c.haptics_layers = on,
+                "rumble_synth" => c.rumble_synth = on,
                 "speed_limiter" => c.speed_limiter = on,
                 "speaker" => c.speaker = on,
                 "log_haptics" => c.log_haptics = on,
@@ -105,10 +109,10 @@ mod tests {
 
     #[test]
     fn keys() {
-        let c = Config::parse("[dualsense-ps5]\nhaptics=0\n; speaker=0\nspeed_limiter=1\nhaptics_gain_db=40\nhaptics_layers=0\n");
+        let c = Config::parse("[dualsense-ps5]\nhaptics=0\n; speaker=0\nspeed_limiter=1\nhaptics_gain_db=40\nhaptics_layers=0\nrumble_synth = On\n");
         assert_eq!(
             c,
-            Config { haptics: false, haptics_gain_db: Some(24.0), speed_limiter: true, haptics_layers: false, ..Config::default() }
+            Config { haptics: false, haptics_gain_db: Some(24.0), speed_limiter: true, haptics_layers: false, rumble_synth: true, ..Config::default() }
         );
         let l = Config::parse("lightbar_base=stamina\nplayer_lights=wanted\nlightbar_fuel=0\n").lights;
         assert_eq!((l.base, l.leds, l.fuel), (crate::indicator::Base::Stamina, crate::indicator::Leds::Wanted, false));

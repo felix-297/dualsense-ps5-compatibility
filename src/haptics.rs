@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::band::Band;
 use crate::reports::{HAPTICS_SAMPLES, haptics_report, speaker_report};
+use crate::synth::{Fused, Tones, soft_clip};
 use crate::{hook, pad, speaker};
 
 /// The mixer's per-group output step and its first 17 bytes (`push rsi; push rdi; push rbx; sub rsp, 0xa0;
@@ -48,6 +49,8 @@ static TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
 static FEEL_HAPTICS: AtomicBool = AtomicBool::new(false);
 /// The PS5's band limit on the USB actuators (`ps5_feel`).
 static BAND: AtomicBool = AtomicBool::new(false);
+/// The layer's motors as VODKA plays them ([`crate::synth`], `rumble_synth`) in place of the [`Hum`].
+pub static RUMBLE_SYNTH: AtomicBool = AtomicBool::new(false);
 /// Linear gain, as f32 bits.
 static GAIN: AtomicU32 = AtomicU32::new(0);
 /// A haptics stream to a pad (USB or Bluetooth) is open, and it sounded in the last quarter second.
@@ -188,13 +191,24 @@ const BT_STEP: usize = 16;
 const BT_BLOCK: usize = BT_STEP * HAPTICS_SAMPLES / 2;
 const SPEAKER_FRAMES: usize = 480;
 
-/// One Bluetooth report's samples: the frames times `gain`, low-passed, every 16th as signed bytes.
-fn bluetooth_samples(band: &mut Band, frames: &[[f32; 2]; BT_BLOCK], gain: f32) -> [i8; HAPTICS_SAMPLES] {
+/// One Bluetooth report's samples: the frames times `gain`, low-passed, every 16th as signed bytes. With `rumble`
+/// (the tones and the motors, heavy and light), each of those gets the tones' next frame, bent toward full scale
+/// where the two add up.
+fn bluetooth_samples(
+    band: &mut Band,
+    frames: &[[f32; 2]; BT_BLOCK],
+    gain: f32,
+    mut rumble: Option<(&mut Tones, (f32, f32))>,
+) -> [i8; HAPTICS_SAMPLES] {
     let mut out = [0i8; HAPTICS_SAMPLES];
     for (chunk, pair) in frames.chunks_exact(BT_STEP).zip(out.chunks_exact_mut(2)) {
         let mut last = [0.0; 2];
         for frame in chunk {
             last = band.push([frame[0] * gain, frame[1] * gain]);
+        }
+        if let Some((tones, (heavy, light))) = rumble.as_mut() {
+            let tone = tones.next(*heavy, *light);
+            last = [soft_clip(last[0] + tone[0]), soft_clip(last[1] + tone[1])];
         }
         for (sample, value) in pair.iter_mut().zip(last) {
             *sample = (value * 127.0).round() as i8;
@@ -435,6 +449,7 @@ mod player {
         pad::to_haptics(true);
         layers(true);
         let mut hum = Hum { t: 0 };
+        let mut tones = RUMBLE_SYNTH.load(Ordering::Relaxed).then(Tones::new);
         let _routed = Routed::new();
         let mut next = Instant::now();
         let (mut counter, mut quiet, mut failed, mut ticks) = (0u8, u32::MAX, 0u32, 0u32);
@@ -465,8 +480,13 @@ mod player {
             frames[got..].fill([0.0; 2]);
             let felt = frames.iter().any(|f| f[0] != 0.0 || f[1] != 0.0);
             let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
-            hum.add(&mut frames, 1.0 / gain);
-            let samples = bluetooth_samples(&mut band, &frames, gain);
+            let samples = match tones.as_mut() {
+                Some(tones) => bluetooth_samples(&mut band, &frames, gain, Some((tones, crate::layer::motors()))),
+                None => {
+                    hum.add(&mut frames, 1.0 / gain);
+                    bluetooth_samples(&mut band, &frames, gain, None)
+                }
+            };
             voiced = speaker::routed() && speaker::queued() >= if voiced { 1 } else { BT_BLOCK * 3 / 2 };
             let heard = if voiced { speaker::drain_into(&mut spoken) } else { 0 };
             spoken[heard..].fill(0.0);
@@ -569,6 +589,7 @@ mod player {
             let mut last_felt = None::<Instant>;
             let mut voiced = false;
             let mut hum = Hum { t: 0 };
+            let mut fused = RUMBLE_SYNTH.load(Ordering::Relaxed).then(Fused::new);
             // Mixer frames since speech last came in, while too little of it waits to start.
             let mut stale = 0u32;
             let mut band = Band::new();
@@ -612,7 +633,8 @@ mod player {
                 // Sounding while anything was felt in the last quarter second.
                 sounding(last_felt.is_some_and(|t| t.elapsed() < Duration::from_millis(250)));
                 let (heavy, light) = crate::layer::motors();
-                let humming = heavy != 0.0 || light != 0.0;
+                // The synthesised rumble dies away after the motors stop.
+                let humming = fused.as_ref().map_or(heavy != 0.0 || light != 0.0, |voice| voice.active(heavy, light));
                 let got = felt.max(heard).max(if humming { want } else { 0 });
                 if got == 0 {
                     // Let the endpoint run dry (it plays silence) rather than add latency.
@@ -621,7 +643,17 @@ mod player {
                 let data = render.GetBuffer(got as u32)?;
                 let mut gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
                 frames[felt..got].fill([0.0; 2]);
-                hum.add(&mut frames[..got], 1.0 / gain);
+                match fused.as_mut() {
+                    Some(voice) => {
+                        for frame in &mut frames[..got] {
+                            *frame = voice.frame(*frame, gain, heavy, light);
+                        }
+                        gain = 1.0;
+                    }
+                    None => {
+                        hum.add(&mut frames[..got], 1.0 / gain);
+                    }
+                }
                 if BAND.load(Ordering::Relaxed) {
                     for frame in &mut frames[..got] {
                         *frame = band.push([frame[0] * gain, frame[1] * gain]);
@@ -677,12 +709,43 @@ mod tests {
     }
 
     #[test]
+    fn the_tones_go_into_the_bluetooth_samples_and_never_past_full_scale() {
+        let mut band = Band::new();
+        let mut tones = Tones::new();
+        // Silent haptics, the heavy motor at full speed: a tone on the left actuator only.
+        let silent = [[0f32; 2]; BT_BLOCK];
+        let mut peak = [0i8; 2];
+        for _ in 0..20 {
+            let s = bluetooth_samples(&mut band, &silent, 1.0, Some((&mut tones, (1.0, 0.0))));
+            for pair in s.chunks_exact(2) {
+                peak = [peak[0].max(pair[0].saturating_abs()), peak[1].max(pair[1].saturating_abs())];
+            }
+        }
+        assert!(peak[0] > 100 && peak[1] == 0, "{peak:?}");
+        // Haptics at full scale and both motors: the sum is bent toward full scale and keeps its sign.
+        let loud = [[1.0f32, -1.0]; BT_BLOCK];
+        let (mut top, mut bottom) = (i8::MIN, i8::MAX);
+        for n in 0..40 {
+            let s = bluetooth_samples(&mut band, &loud, 1.0, Some((&mut tones, (1.0, 1.0))));
+            // The low-pass has filled after the first reports.
+            if n >= 2 {
+                for pair in s.chunks_exact(2) {
+                    assert!(pair[0] >= -1 && pair[1] <= 1, "{pair:?}");
+                    top = top.max(pair[0]);
+                    bottom = bottom.min(pair[1]);
+                }
+            }
+        }
+        assert!(top > 115 && bottom < -115, "{top} {bottom}");
+    }
+
+    #[test]
     fn bluetooth_samples_are_signed_bytes() {
         let frames = [[1.0f32, -1.0]; BT_BLOCK];
         let mut band = Band::new();
         let mut last = [0i8; HAPTICS_SAMPLES];
         for _ in 0..40 {
-            last = bluetooth_samples(&mut band, &frames, 1.0);
+            last = bluetooth_samples(&mut band, &frames, 1.0, None);
         }
         assert!(last[62] > 120 && last[63] < -120, "{last:?}");
     }
