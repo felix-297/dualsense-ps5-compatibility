@@ -67,6 +67,11 @@ fn sounding(now: bool) {
     PLAYING.store(now, Ordering::Release);
 }
 
+/// The PS5's haptics layers are the game's while its haptics stream to a pad ([`crate::layers`]).
+fn layers(streaming: bool) {
+    crate::layers::sync(streaming && FEEL_HAPTICS.load(Ordering::Relaxed));
+}
+
 /// The layer's motors as haptics: the heavy one a low hum on the left actuator, the light one a higher hum on the
 /// right, as the PS5 mixes rumble into the haptics (a DualSense cannot rumble while it plays them).
 struct Hum {
@@ -397,6 +402,7 @@ mod player {
         fn new() -> Streaming {
             STREAMING.store(true, Ordering::Release);
             pad::to_haptics(false);
+            layers(true);
             Streaming
         }
     }
@@ -404,6 +410,7 @@ mod player {
         fn drop(&mut self) {
             PLAYING.store(false, Ordering::Release);
             STREAMING.store(false, Ordering::Release);
+            layers(false);
             crate::layer::stream_ended();
         }
     }
@@ -426,6 +433,7 @@ mod player {
         crate::log!("haptics: playing over Bluetooth");
         STREAMING.store(true, Ordering::Release);
         pad::to_haptics(true);
+        layers(true);
         let mut hum = Hum { t: 0 };
         let _routed = Routed::new();
         let mut next = Instant::now();
@@ -481,6 +489,7 @@ mod player {
         }
         PLAYING.store(false, Ordering::Release);
         STREAMING.store(false, Ordering::Release);
+        layers(false);
         crate::layer::stream_ended();
         if failed >= 20 {
             crate::log!("haptics: the Bluetooth pad stopped taking haptics reports");

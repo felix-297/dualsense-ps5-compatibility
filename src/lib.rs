@@ -13,6 +13,7 @@ pub mod hook;
 pub mod image;
 pub mod indicator;
 pub mod layer;
+pub mod layers;
 pub mod lights;
 pub mod limiter;
 pub mod log;
@@ -158,6 +159,9 @@ fn place(base: usize, config: config::Config) {
         report("haptic strength", gain);
         report("engine haptics", unsafe { engine::install(base) });
         report("shake and impact rumble", unsafe { rumble::install(base) });
+        if config.haptics && config.haptics_layers {
+            report("haptics layers", layers::install(base));
+        }
         FEEL.store(true, Ordering::Relaxed);
     }
     report("the game's light bar effects", unsafe { title::install(base) });

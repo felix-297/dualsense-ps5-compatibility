@@ -24,7 +24,8 @@ Status: first release. All its tests pass, but it has not yet been tried in game
 - **Haptics.** The game's haptic sounds, which the PS5 version plays on the pad's actuators, play on your
   DualSense. This works over USB (through the pad's audio) and over Bluetooth.
 - **PS5 feel.** The PS5's haptic strength, its band limit for the actuators and its engine haptics. Its rumble
-  levels for shakes and impacts. The player 1 light.
+  levels for shakes and impacts. The player 1 light. The haptics the game plays only on a PS5 (collisions, wheels
+  and road surfaces, boats on water), while haptics stream to the pad (`haptics_layers`).
 - **Speaker.** Phone, calls and the police radio come from the pad's speaker, as on the PS5. Over Bluetooth the
   sound is sent as Opus. `speaker_volume` in the ini turns it down.
 - **Light bar and player lights.** The game's own PS5 light colours (police lights and the like) show first.
@@ -84,7 +85,8 @@ GPL-3.0-or-later (LICENSE).
   [DualSense PS5 Parity 1.3](https://github.com/Chris346logo/dualsense-ps5-parity) (GPL-3.0-or-later).
 - Light bar indicator: ported from [DualSense Lightbar Indicator](https://git.gtahub.st/rdtg/dualsense-lightbar-indicator)
   0.1.0 by RDTG (GPL-3.0). The game's own light effects: lobomfz, VIctory-xmem#273.
-- Police radio on the speaker: larpcity/larp pull request 3116 (a-elkaim, GPL-3.0).
+- Police radio on the speaker and the PS5's haptics layers: larpcity/larp pull request 3116 (a-elkaim, GPL-3.0); the
+  layers by way of VODKA pull request 518 (swad231).
 - Bluetooth speaker report: [DS5Dongle](https://github.com/awalol/DS5Dongle) (MIT).
 - Bluetooth haptics report layout: Sdore's research in [SAxense](https://apps.sdore.me/SAxense). No code was copied.
 - libopus 1.5.2 (Xiph.Org, BSD-3-Clause, `third-party/opus-1.5.2/COPYING`).
