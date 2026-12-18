@@ -124,6 +124,16 @@ pub fn call_site(at: usize, old: &[u8; 5], hook: usize) -> Result {
     write(at, &new)
 }
 
+/// The jump at `at` (`E9` rel32, `old`) goes to `hook` instead.
+pub fn near_jump(at: usize, old: &[u8; 5], hook: usize) -> Result {
+    if old[0] != 0xE9 || !is(at, old) {
+        return Err(format!("{at:#x} is not the expected code"));
+    }
+    let mut new = [0xE9; 5];
+    new[1..].copy_from_slice(&reach(at, hook)?.to_le_bytes());
+    write(at, &new)
+}
+
 /// The conditional jump at `at` (`0F 8x` rel32, `old`) goes to `hook` instead, on the same condition.
 pub fn jump_site(at: usize, old: &[u8; 6], hook: usize) -> Result {
     if old[0] != 0x0F || old[1] & 0xF0 != 0x80 || !is(at, old) {

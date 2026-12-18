@@ -59,6 +59,8 @@ static GAIN: AtomicU32 = AtomicU32::new(0);
 /// A haptics stream to a pad (USB or Bluetooth) is open, and it sounded in the last quarter second.
 static STREAMING: AtomicBool = AtomicBool::new(false);
 static PLAYING: AtomicBool = AtomicBool::new(false);
+/// The title's mixer has run its output step: the game runs.
+static MIXING: AtomicBool = AtomicBool::new(false);
 
 pub fn streaming() -> bool {
     STREAMING.load(Ordering::Acquire)
@@ -68,14 +70,32 @@ pub fn playing() -> bool {
     PLAYING.load(Ordering::Acquire)
 }
 
+/// Whether the game runs (its mixer has mixed a frame).
+pub fn mixing() -> bool {
+    MIXING.load(Ordering::Relaxed)
+}
+
+/// Drops what waits to be played: the game's vibration setting went to 0 ([`crate::vibration`]).
+pub fn clear() {
+    if let Some(ring) = lock().as_mut() {
+        ring.len = 0;
+    }
+}
+
+/// The layer's motors, 0 to 1 (heavy, light): still while the game's vibration setting is 0.
+fn motors() -> (f32, f32) {
+    if crate::vibration::muted() { (0.0, 0.0) } else { crate::layer::motors() }
+}
+
 /// Whether the game's haptics sound now (not counting the layer's motors).
 fn sounding(now: bool) {
     PLAYING.store(now, Ordering::Release);
 }
 
-/// The PS5's haptics layers are the game's while its haptics stream to a pad ([`crate::layers`]).
+/// The PS5's haptics layers are the game's while its haptics stream to a pad ([`crate::layers`]) and its vibration
+/// setting is not 0.
 fn layers(streaming: bool) {
-    crate::layers::sync(streaming && FEEL_HAPTICS.load(Ordering::Relaxed));
+    crate::layers::sync(streaming && FEEL_HAPTICS.load(Ordering::Relaxed) && !crate::vibration::muted());
 }
 
 /// The layer's motors as haptics: the heavy one a low hum on the left actuator, the light one a higher hum on the
@@ -91,7 +111,7 @@ impl Hum {
 
     /// Adds the hum to `frames`, scaled by `scale` (one over the gain the frames get next); whether it hums.
     fn add(&mut self, frames: &mut [[f32; 2]], scale: f32) -> bool {
-        let (heavy, light) = crate::layer::motors();
+        let (heavy, light) = motors();
         if heavy == 0.0 && light == 0.0 {
             self.t = 0;
             return false;
@@ -247,7 +267,11 @@ unsafe fn pad_haptics_group(base: usize) -> Option<usize> {
 
 /// In front of the mixer's per-group output step.
 unsafe extern "system" fn output_step(group: usize) -> usize {
-    if FEEL_HAPTICS.load(Ordering::Relaxed) {
+    if !MIXING.load(Ordering::Relaxed) {
+        MIXING.store(true, Ordering::Relaxed);
+    }
+    // With the game's vibration setting at 0 its haptics are mixed all the same, and left where they are.
+    if FEEL_HAPTICS.load(Ordering::Relaxed) && !crate::vibration::muted() {
         // SAFETY: the title's group, on its mixer thread, after the frame's mix.
         unsafe {
             if pad_haptics_group(IMAGE.load(Ordering::Relaxed)) == Some(group) {
@@ -571,6 +595,7 @@ mod player {
             if ticks % 100 == 0 && !pad.connected() {
                 break;
             }
+            layers(true);
             // The input reports that came since the last look: none for too long, and the link cannot carry both.
             if let Some(reader) = input.as_mut() {
                 let now = Instant::now();
@@ -605,7 +630,7 @@ mod player {
             let felt = frames.iter().any(|f| f[0] != 0.0 || f[1] != 0.0);
             let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
             let samples = match tones.as_mut() {
-                Some(tones) => bluetooth_samples(&mut band, &frames, gain, Some((tones, crate::layer::motors()))),
+                Some(tones) => bluetooth_samples(&mut band, &frames, gain, Some((tones, motors()))),
                 None => {
                     hum.add(&mut frames, 1.0 / gain);
                     bluetooth_samples(&mut band, &frames, gain, None)
@@ -725,6 +750,7 @@ mod player {
             let mut mixed = vec![0f32; size as usize * channels];
             loop {
                 std::thread::sleep(Duration::from_millis(3));
+                layers(true);
                 let padding = client.GetCurrentPadding()?;
                 if padding >= target {
                     continue;
@@ -757,7 +783,7 @@ mod player {
                 }
                 // Sounding while anything was felt in the last quarter second.
                 sounding(last_felt.is_some_and(|t| t.elapsed() < Duration::from_millis(250)));
-                let (heavy, light) = crate::layer::motors();
+                let (heavy, light) = motors();
                 // The synthesised rumble dies away after the motors stop.
                 let humming = fused.as_ref().map_or(heavy != 0.0 || light != 0.0, |voice| voice.active(heavy, light));
                 let got = felt.max(heard).max(if humming { want } else { 0 });

@@ -47,7 +47,10 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
 
 ## Known limits
 
-- The game's own vibration setting is not read. Turn `haptics` off in the ini instead.
+- The game's Vibration & Haptics Strength is read on its way through the layer's hook of the game's settings
+  (`game_vibration`): at 0 the haptics, and the layer's motors in them, are silent. VODKA and larp-more-better hook
+  the settings; on a layer that does not, the setting is not read (the log says so): turn `haptics` off in the ini
+  instead. Between 1 and 10 the game scales its haptics itself.
 - The light bar stays your layer's.
 - A DualSense either rumbles or plays haptics, not both: rumble mode mutes the haptics and the speaker. While
   haptics stream, the mod takes the motors out of the layer's own reports as they go to the pad and plays them in

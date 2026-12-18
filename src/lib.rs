@@ -25,6 +25,7 @@ pub mod rumble;
 pub mod speaker;
 pub mod synth;
 pub mod title;
+pub mod vibration;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -179,6 +180,9 @@ fn place(base: usize, config: config::Config) {
         report(if config.haptics { "haptics" } else { "mixer tap for the speaker" }, mixer);
         if hooked && config.rumble_synth {
             log!("layer's motors in the haptics: as VODKA plays them (rumble_synth)");
+        }
+        if hooked && config.haptics && config.game_vibration {
+            vibration::install(base);
         }
         speaker::set_volume(config.speaker_volume);
         if config.speaker && hooked {
