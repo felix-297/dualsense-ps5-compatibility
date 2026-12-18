@@ -37,6 +37,9 @@ Status: first release. All its tests pass, but it has not yet been tried in game
   to the road's speed limit.
 - **Idle switch-off** (off by default). A pad on Bluetooth that nobody touched for `idle_timeout` minutes is
   switched off, as a PS5 does it ("Set Time Until Controllers Turn Off"). The PS button brings it back.
+- **Controller disconnected** (off by default). With `report_disconnect` the game is told when the
+  last DualSense goes away (switched off, out of battery, the idle switch-off), as a console tells it, so that it
+  can pause with its own "controller disconnected" screen. Under larp's layers it never hears of that.
 
 ## Install
 
@@ -59,6 +62,17 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
   while the game runs makes the bar flicker; stop it for the game. No report is sent again while the layer's motors
   run without a haptics stream, since it would end their rumble. With `lightbar` off the mod sends its lights only
   when they change.
+- `report_disconnect` stands between the game and the layer's GameInput (the Xbox input API): it answers the
+  game's import of `GameInputCreate`, passes the layer's device news on to the game's own callback, and while no
+  DualSense is open reports every gamepad disconnected, with its status and its readings as a disconnected
+  device's. VODKA gives the game one gamepad that never leaves, and larp-more-better replaces a pad that left with
+  a stand-in for the keyboard at once, so without this the game always has a gamepad. What the game does once it
+  has none is its own (this was written from the layers' sources and the API's documentation, without the game's
+  code): tried in the game, it pauses with its own screen, as on a console. The game is told only after a
+  DualSense was open and none has been for a second. While it is told so, the keyboard does not reach it through
+  the layer's gamepad either; a press on the keyboard, the mouse or another pad gives the gamepads back within a
+  quarter second, and so does a DualSense that is back. Where the log says `controller disconnect: not placed`,
+  or that the game's input object was never seen, the game runs as without the switch.
 - `idle_timeout` counts buttons, the D-pad, sticks, triggers and a finger on the touch pad, not the motion
   sensors, so a long cutscene watched without touching the pad counts as idle. It ends the pad's Bluetooth link
   through Windows (the way remappers switch a pad off), which needs the pad's address: where Windows gives

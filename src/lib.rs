@@ -13,6 +13,7 @@ pub mod hook;
 pub mod idle;
 pub mod image;
 pub mod indicator;
+pub mod input;
 pub mod layer;
 pub mod layers;
 pub mod lights;
@@ -143,7 +144,7 @@ fn start(module: HMODULE, dir: PathBuf, ini: bool, config: config::Config) {
     if config.idle_timeout > 0 {
         log!("pad: a Bluetooth pad not touched for {} min is switched off", config.idle_timeout);
     }
-    pad::watch(config.ps5_feel, keep, config.idle_timeout);
+    pad::watch(config.ps5_feel, keep, config.idle_timeout, config.report_disconnect);
     let since = Instant::now();
     let base = loop {
         if let Some(base) = image::find() {
@@ -156,6 +157,14 @@ fn start(module: HMODULE, dir: PathBuf, ini: bool, config: config::Config) {
         std::thread::sleep(Duration::from_millis(1));
     };
     log!("game image at {base:#x}, after {:.3} s", since.elapsed().as_secs_f32());
+    if config.report_disconnect {
+        // On its own: a layer that maps the game after its mods binds the game's imports a moment later, and the
+        // rest is not to wait for that.
+        std::thread::spawn(move || match input::install(base) {
+            Ok(()) => log!("controller disconnect: the game's import of GameInputCreate is answered here; it is told when the last DualSense goes"),
+            Err(e) => log!("controller disconnect: not placed: {e}"),
+        });
+    }
     place(base, config);
 }
 

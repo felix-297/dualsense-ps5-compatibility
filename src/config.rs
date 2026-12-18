@@ -28,6 +28,8 @@ pub struct Config {
     pub lights: crate::indicator::Settings,
     /// After how many minutes without a touch a Bluetooth pad is switched off (0: never).
     pub idle_timeout: u32,
+    /// The game is told when the last DualSense goes away, as a console tells it.
+    pub report_disconnect: bool,
 }
 
 impl Default for Config {
@@ -46,6 +48,7 @@ impl Default for Config {
             log_haptics: false,
             lights: Default::default(),
             idle_timeout: 0,
+            report_disconnect: false,
         }
     }
 }
@@ -71,6 +74,7 @@ impl Config {
                 "rumble_synth" => c.rumble_synth = on,
                 "game_vibration" => c.game_vibration = on,
                 "speed_limiter" => c.speed_limiter = on,
+                "report_disconnect" => c.report_disconnect = on,
                 "speaker" => c.speaker = on,
                 "log_haptics" => c.log_haptics = on,
                 "lightbar" => c.lights.on = on,
@@ -143,6 +147,7 @@ mod tests {
         assert_eq!(Config::parse("bluetooth_min_rate=5000\n").bluetooth_min_rate, 1000);
         assert_eq!(Config::parse("bluetooth_min_rate=fast\n").bluetooth_min_rate, 100);
         assert_eq!((c.idle_timeout, Config::parse("idle_timeout=10\n").idle_timeout), (0, 10));
+        assert!(!c.report_disconnect && Config::parse("report_disconnect=1\n").report_disconnect);
         assert_eq!((Config::parse("idle_timeout=9999\n").idle_timeout, Config::parse("idle_timeout=-5\n").idle_timeout), (720, 0));
     }
 }

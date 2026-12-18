@@ -247,6 +247,8 @@ static PRESENT: AtomicBool = AtomicBool::new(false);
 static IDLE_AFTER: AtomicU32 = AtomicU32::new(0);
 /// Whether the light bar and player lights are sent again every few seconds ([`keep_lights`]).
 static KEEP_LIGHTS: AtomicBool = AtomicBool::new(false);
+/// Whether the game is told when the last DualSense goes ([`Gone`]).
+static REPORT: AtomicBool = AtomicBool::new(false);
 /// The audio the pads were last told ([`Audio`] as u8), and whether the speaker ever played.
 static AUDIO: AtomicU8 = AtomicU8::new(0);
 static EVER: AtomicBool = AtomicBool::new(false);
@@ -397,10 +399,56 @@ fn keep_lights(pads: &[Arc<Pad>]) {
     }
 }
 
+/// For how many looks in a row no DualSense must be open before the game is told (a second: a pad that is listed
+/// anew, as when its link changes, is gone for less).
+const GONE: u32 = 4;
+
+/// Tells the game when the last DualSense is gone, and when it has a gamepad again (`crate::input`).
+#[derive(Default)]
+struct Gone {
+    /// A DualSense was open since the game was last told, and for how many looks none has been.
+    had: bool,
+    missing: u32,
+    said: bool,
+}
+
+impl Gone {
+    fn look(&mut self) {
+        let present = PRESENT.load(Ordering::Relaxed);
+        self.missing = if present { 0 } else { self.missing.saturating_add(1) };
+        if crate::input::held() {
+            // Back with a DualSense, or with anything pressed on what else the layer has as a gamepad (its
+            // keyboard stand-in, another pad): nobody is left in front of a game that takes no input.
+            if present || crate::input::touched() {
+                let told = crate::input::release();
+                crate::log!(
+                    "controller disconnect: {}: the game is told of {told} gamepad(s) connected",
+                    if present { "a DualSense is back" } else { "another input is in use" }
+                );
+            }
+        } else if self.had && self.missing == GONE {
+            self.had = false;
+            if !crate::input::ready() {
+                if !std::mem::replace(&mut self.said, true) {
+                    crate::log!("controller disconnect: the last DualSense is gone, but the game's input object was never seen; the game is not told");
+                }
+            } else if crate::input::touched() {
+                crate::log!("controller disconnect: the last DualSense is gone while another input is in use; the game is not told");
+            } else {
+                let told = crate::input::hold();
+                crate::log!("controller disconnect: the last DualSense is gone: the game is told of {told} gamepad(s) disconnected");
+            }
+        }
+        self.had |= present;
+    }
+}
+
 /// Minds the pads, for good: every three seconds their light bar and player lights are sent again ([`keep_lights`]),
-/// and a Bluetooth pad nobody touched for the idle time is switched off.
+/// a Bluetooth pad nobody touched for the idle time is switched off, and the game is told when the last DualSense
+/// is gone ([`Gone`]).
 fn mind() {
     let mut minded: Vec<Minded> = Vec::new();
+    let mut gone = Gone::default();
     let mut turn = 0u32;
     loop {
         std::thread::sleep(MIND);
@@ -408,6 +456,9 @@ fn mind() {
         let pads: Vec<Arc<Pad>> = lock().clone();
         if turn % KEEP == 0 {
             keep_lights(&pads);
+        }
+        if REPORT.load(Ordering::Relaxed) {
+            gone.look();
         }
         let limit = Duration::from_secs(IDLE_AFTER.load(Ordering::Relaxed).into());
         if limit.is_zero() {
@@ -531,12 +582,14 @@ fn switch_off(address: u64) -> bool {
 
 /// Looks for pads now, then each time a HID device comes or goes, for good. `keep_lights`: the layer's reports are
 /// seen (so its motors are known), and the light bar and player lights are sent again every few seconds.
-/// `idle_minutes`: after how long without a touch a Bluetooth pad is switched off (0: never).
-pub fn watch(player_one: bool, keep_lights: bool, idle_minutes: u32) {
+/// `idle_minutes`: after how long without a touch a Bluetooth pad is switched off (0: never). `report`: the game is
+/// told when the last DualSense is gone.
+pub fn watch(player_one: bool, keep_lights: bool, idle_minutes: u32, report: bool) {
     crate::lights::set_feel(player_one);
     KEEP_LIGHTS.store(keep_lights, Ordering::Relaxed);
     IDLE_AFTER.store(idle_minutes.saturating_mul(60), Ordering::Relaxed);
-    if keep_lights || idle_minutes > 0 {
+    REPORT.store(report, Ordering::Relaxed);
+    if keep_lights || idle_minutes > 0 || report {
         std::thread::spawn(mind);
     }
     // SAFETY: a filter of ours for the HID interface class; the callback lives as long as the process, and so does
