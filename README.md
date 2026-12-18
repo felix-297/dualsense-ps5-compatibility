@@ -35,6 +35,8 @@ Status: first release. All its tests pass, but it has not yet been tried in game
   through [ViceHook](https://github.com/0x000NULL/vicehook); without it, only the game's own colours show.
 - **Adaptive Speed Limiter** (off by default). The PS5's driving aid: with the gas held lightly, the car keeps
   to the road's speed limit.
+- **Idle switch-off** (off by default). A pad on Bluetooth that nobody touched for `idle_timeout` minutes is
+  switched off, as a PS5 does it ("Set Time Until Controllers Turn Off"). The PS button brings it back.
 
 ## Install
 
@@ -57,6 +59,10 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
   while the game runs makes the bar flicker; stop it for the game. No report is sent again while the layer's motors
   run without a haptics stream, since it would end their rumble. With `lightbar` off the mod sends its lights only
   when they change.
+- `idle_timeout` counts buttons, the D-pad, sticks, triggers and a finger on the touch pad, not the motion
+  sensors, so a long cutscene watched without touching the pad counts as idle. It ends the pad's Bluetooth link
+  through Windows (the way remappers switch a pad off), which needs the pad's address: where Windows gives
+  none, or the pad's input cannot be read, the log says so and the pad stays on. A pad on a cable is left alone.
 - A DualSense either rumbles or plays haptics, not both: rumble mode mutes the haptics and the speaker. While
   haptics stream, the mod takes the motors out of the layer's own reports as they go to the pad and plays them in
   the haptics instead, as a low hum on the left actuator (heavy motor) and a higher one on the right (light motor),

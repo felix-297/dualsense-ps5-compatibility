@@ -26,6 +26,8 @@ pub struct Config {
     pub log_haptics: bool,
     /// The light bar and player lights (`indicator.rs`).
     pub lights: crate::indicator::Settings,
+    /// After how many minutes without a touch a Bluetooth pad is switched off (0: never).
+    pub idle_timeout: u32,
 }
 
 impl Default for Config {
@@ -43,6 +45,7 @@ impl Default for Config {
             speaker_volume: 100,
             log_haptics: false,
             lights: Default::default(),
+            idle_timeout: 0,
         }
     }
 }
@@ -103,6 +106,11 @@ impl Config {
                         c.bluetooth_min_rate = v.min(1000);
                     }
                 }
+                "idle_timeout" => {
+                    if let Ok(v) = value.parse::<u32>() {
+                        c.idle_timeout = v.min(720);
+                    }
+                }
                 "speaker_volume" => {
                     if let Ok(v) = value.parse::<u32>() {
                         c.speaker_volume = v.min(100) as u8;
@@ -134,5 +142,7 @@ mod tests {
         assert_eq!(Config::parse("bluetooth_min_rate=0\n").bluetooth_min_rate, 0);
         assert_eq!(Config::parse("bluetooth_min_rate=5000\n").bluetooth_min_rate, 1000);
         assert_eq!(Config::parse("bluetooth_min_rate=fast\n").bluetooth_min_rate, 100);
+        assert_eq!((c.idle_timeout, Config::parse("idle_timeout=10\n").idle_timeout), (0, 10));
+        assert_eq!((Config::parse("idle_timeout=9999\n").idle_timeout, Config::parse("idle_timeout=-5\n").idle_timeout), (720, 0));
     }
 }

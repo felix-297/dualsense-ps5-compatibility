@@ -10,6 +10,7 @@ pub mod engine;
 pub mod game;
 pub mod haptics;
 pub mod hook;
+pub mod idle;
 pub mod image;
 pub mod indicator;
 pub mod layer;
@@ -136,10 +137,13 @@ fn start(module: HMODULE, dir: PathBuf, ini: bool, config: config::Config) {
     if keep {
         log!("light bar and player lights: sent again every 3 s (lightbar=1), so a colour another program left goes");
     }
-    pad::watch(config.ps5_feel, keep);
     if config.lights.on {
         game::start(module, config.lights);
     }
+    if config.idle_timeout > 0 {
+        log!("pad: a Bluetooth pad not touched for {} min is switched off", config.idle_timeout);
+    }
+    pad::watch(config.ps5_feel, keep, config.idle_timeout);
     let since = Instant::now();
     let base = loop {
         if let Some(base) = image::find() {
