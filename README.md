@@ -63,8 +63,13 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
   whose input stops under the haptics stream three times, the pad keeps its own rumble: such a link cannot carry
   the stream as well, and the controls would drop out. The log says so. The first two seconds of a connection go
   to the count.
+- larp-more-better loads mods after it has read its own settings, so the mod cannot switch its DualSense haptics
+  off: turn them off in its launcher. From 0.7 it hooks its own pad speaker (USB only) into the game's routing at
+  every start, whatever its settings say. The mod knows those hooks by their code and writes its own in their
+  place, so the speaker is the mod's there too, over USB and Bluetooth; the log says when it did. The layer's
+  own speaker then stays silent.
 - Every hook checks the game code it replaces first. On another build, or where another mod already changed that
-  code, that part is skipped and the log says so.
+  code, that part is skipped and the log says so. The one exception is larp-more-better's pad speaker, above.
 
 ## For layer authors
 
