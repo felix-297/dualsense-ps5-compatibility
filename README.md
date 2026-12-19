@@ -51,12 +51,17 @@ Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
   (`game_vibration`): at 0 the haptics, and the layer's motors in them, are silent. VODKA and larp-more-better hook
   the settings; on a layer that does not, the setting is not read (the log says so): turn `haptics` off in the ini
   instead. Between 1 and 10 the game scales its haptics itself.
-- The light bar stays your layer's.
+- The light bar and the player lights are the mod's (above). With `lightbar` on they are sent again every three
+  seconds, so a colour another program left on the pad goes: a remapper set to stop itself for the game may let go
+  of the pad only once the game is up and leave its own colour behind. A program that goes on writing its colour
+  while the game runs makes the bar flicker; stop it for the game. No report is sent again while the layer's motors
+  run without a haptics stream, since it would end their rumble. With `lightbar` off the mod sends its lights only
+  when they change.
 - A DualSense either rumbles or plays haptics, not both: rumble mode mutes the haptics and the speaker. While
   haptics stream, the mod takes the motors out of the layer's own reports as they go to the pad and plays them in
   the haptics instead, as a low hum on the left actuator (heavy motor) and a higher one on the right (light motor),
   as the PS5 mixes rumble into its haptics. With `rumble_synth=1` they sound as VODKA pull request 518 plays them
-  instead: eased in and out, and over USB stepping back while the game's own haptics are loud. Trigger effects and the light bar go through unchanged. The mod sees
+  instead: eased in and out, and over USB stepping back while the game's own haptics are loud. Trigger effects go through unchanged. The mod sees
   the reports through the `WriteFile` the layer's executable imports; a layer that writes to the pad some other
   way can still put it in rumble mode.
 - Over a Bluetooth link that brings too few of the pad's input reports (`bluetooth_min_rate`, 100 a second), or

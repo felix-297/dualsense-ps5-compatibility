@@ -121,13 +121,22 @@ fn w(s: &str) -> Vec<u16> {
 fn start(module: HMODULE, dir: PathBuf, ini: bool, config: config::Config) {
     log::open(&dir.join("dualsense-ps5.log"));
     log!("dualsense-ps5 {}: {config:?}{}", env!("CARGO_PKG_VERSION"), if ini { "" } else { " (no ini, defaults)" });
-    if config.haptics || config.speaker || config.lights.on {
-        match layer::install() {
-            Ok(()) => log!("layer's DualSense reports: seen; while haptics stream, their motors play in the haptics"),
-            Err(e) => log!("layer's DualSense reports: not seen: {e}"),
-        }
+    let seen = (config.haptics || config.speaker || config.lights.on)
+        && match layer::install() {
+            Ok(()) => {
+                log!("layer's DualSense reports: seen; while haptics stream, their motors play in the haptics");
+                true
+            }
+            Err(e) => {
+                log!("layer's DualSense reports: not seen: {e}");
+                false
+            }
+        };
+    let keep = seen && config.lights.on;
+    if keep {
+        log!("light bar and player lights: sent again every 3 s (lightbar=1), so a colour another program left goes");
     }
-    pad::watch(config.ps5_feel);
+    pad::watch(config.ps5_feel, keep);
     if config.lights.on {
         game::start(module, config.lights);
     }

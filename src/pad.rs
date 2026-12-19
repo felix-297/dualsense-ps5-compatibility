@@ -298,9 +298,47 @@ unsafe extern "system" fn device_event(
     0
 }
 
-/// Looks for pads now, then each time a HID device comes or goes, for good.
-pub fn watch(player_one: bool) {
+/// How often the light bar and player lights are sent again ([`keep_lights`]).
+const KEEP: Duration = Duration::from_secs(3);
+
+/// The light bar and player lights of every pad sent again, as the mod has them (dark, the game's colour, the
+/// indicator).
+///
+/// For whoever else lights the bar after the mod's reports: a remapper that lets go of the pad only once the game is
+/// up (one with a profile that stops it for the game, and again each time the game's window comes back to the
+/// front) leaves its own colour on it, and the mod sends its lights only when they change. A report of ours without
+/// the motors would end a rumble of the layer's, so none is sent while its motors run, unless haptics stream (then
+/// they play there). Lights that changed in the same moment are sent after it.
+fn keep_lights(pads: &[Arc<Pad>]) {
+    let still = crate::haptics::streaming() || crate::layer::motors() == (0.0, 0.0);
+    let lights = crate::lights::current();
+    if !still || lights.rgb.is_none() {
+        return;
+    }
+    for pad in pads {
+        pad.send(&state_report(pad.bluetooth, pad.length, Audio::Untouched, lights));
+    }
+    let now = crate::lights::current();
+    if now != lights {
+        for pad in pads {
+            pad.send(&state_report(pad.bluetooth, pad.length, Audio::Untouched, now));
+        }
+    }
+}
+
+/// Looks for pads now, then each time a HID device comes or goes, for good. `keep_lights`: the layer's reports are
+/// seen (so its motors are known), and the light bar and player lights are sent again every few seconds.
+pub fn watch(player_one: bool, keep_lights: bool) {
     crate::lights::set_feel(player_one);
+    if keep_lights {
+        std::thread::spawn(|| {
+            loop {
+                std::thread::sleep(KEEP);
+                let pads: Vec<Arc<Pad>> = lock().clone();
+                self::keep_lights(&pads);
+            }
+        });
+    }
     // SAFETY: a filter of ours for the HID interface class; the callback lives as long as the process, and so does
     // the registration (never undone).
     unsafe {
