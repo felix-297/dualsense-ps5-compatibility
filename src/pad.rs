@@ -580,12 +580,12 @@ fn switch_off(address: u64) -> bool {
     }
 }
 
-/// Looks for pads now, then each time a HID device comes or goes, for good. `keep_lights`: the layer's reports are
-/// seen (so its motors are known), and the light bar and player lights are sent again every few seconds.
-/// `idle_minutes`: after how long without a touch a Bluetooth pad is switched off (0: never). `report`: the game is
-/// told when the last DualSense is gone.
-pub fn watch(player_one: bool, keep_lights: bool, idle_minutes: u32, report: bool) {
-    crate::lights::set_feel(player_one);
+/// Looks for pads now, then each time a HID device comes or goes, for good. `player_one` and `dark`: the PS5 feel's
+/// player 1 light and dark light bar. `keep_lights`: the layer's reports are seen (so its motors are known), and the
+/// light bar and player lights are sent again every few seconds. `idle_minutes`: after how long without a touch a
+/// Bluetooth pad is switched off (0: never). `report`: the game is told when the last DualSense is gone.
+pub fn watch(player_one: bool, dark: bool, keep_lights: bool, idle_minutes: u32, report: bool) {
+    crate::lights::set_feel(player_one, dark);
     KEEP_LIGHTS.store(keep_lights, Ordering::Relaxed);
     IDLE_AFTER.store(idle_minutes.saturating_mul(60), Ordering::Relaxed);
     REPORT.store(report, Ordering::Relaxed);

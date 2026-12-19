@@ -10,6 +10,9 @@ pub struct Config {
     pub ps5_feel: bool,
     /// With `ps5_feel` and `haptics`: the PS5's haptics layers (collisions, wheels and surfaces, boats).
     pub haptics_layers: bool,
+    /// The light bar as GTA VI on a PS5 has it: the game's own colours, and with `ps5_feel` dark around them. Off, the
+    /// bar is the layer's, but for what the indicator (`lightbar`) shows.
+    pub ps5_lightbar: bool,
     /// The layer's motors in the haptics as VODKA pull request 518 plays them, in place of the steady hum.
     pub rumble_synth: bool,
     /// The game's Vibration & Haptics Strength is read: at 0 the haptics are silent.
@@ -39,6 +42,7 @@ impl Default for Config {
             haptics_gain_db: None,
             ps5_feel: true,
             haptics_layers: true,
+            ps5_lightbar: true,
             rumble_synth: false,
             game_vibration: true,
             bluetooth_min_rate: crate::link::Check::MIN_RATE,
@@ -71,6 +75,7 @@ impl Config {
                 }
                 "ps5_feel" => c.ps5_feel = on,
                 "haptics_layers" => c.haptics_layers = on,
+                "ps5_lightbar" => c.ps5_lightbar = on,
                 "rumble_synth" => c.rumble_synth = on,
                 "game_vibration" => c.game_vibration = on,
                 "speed_limiter" => c.speed_limiter = on,
@@ -148,6 +153,7 @@ mod tests {
         assert_eq!(Config::parse("bluetooth_min_rate=fast\n").bluetooth_min_rate, 100);
         assert_eq!((c.idle_timeout, Config::parse("idle_timeout=10\n").idle_timeout), (0, 10));
         assert!(!c.report_disconnect && Config::parse("report_disconnect=1\n").report_disconnect);
+        assert!(c.ps5_lightbar && !Config::parse("ps5_lightbar=0\n").ps5_lightbar);
         assert_eq!((Config::parse("idle_timeout=9999\n").idle_timeout, Config::parse("idle_timeout=-5\n").idle_timeout), (720, 0));
     }
 }
