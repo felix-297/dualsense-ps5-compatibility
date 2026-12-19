@@ -131,5 +131,10 @@ GPL-3.0-or-later (LICENSE).
 - Police radio on the speaker and the PS5's haptics layers: larpcity/larp pull request 3116 (a-elkaim, GPL-3.0); the
   layers by way of VODKA pull request 518 (swad231).
 - Bluetooth speaker report: [DS5Dongle](https://github.com/awalol/DS5Dongle) (MIT).
+- The layout of the pad's input reports (`idle_timeout`): read from the Linux kernel's `hid-playstation` driver.
+  The idle switch-off ends the Bluetooth link as controller remappers do (`IOCTL_BTH_DISCONNECT_DEVICE`). No code
+  was copied.
+- `report_disconnect`: written from the public `GameInput.h` and from how VODKA and larp-more-better serve that API
+  to the game (`gameinput.rs`, `prepare.rs`; GPL-3.0). No code was copied.
 - Bluetooth haptics report layout: Sdore's research in [SAxense](https://apps.sdore.me/SAxense). No code was copied.
 - libopus 1.5.2 (Xiph.Org, BSD-3-Clause, `third-party/opus-1.5.2/COPYING`).
